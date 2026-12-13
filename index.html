@@ -1,40 +1,381 @@
-<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#101116"><title>ClipStudio AI</title><style>*{box-sizing:border-box}body{margin:auto;max-width:560px;background:#101116;color:#f5f3ff;font:16px system-ui;padding:24px}h1{font-size:28px}small,p{color:#aaa7bb}section{background:#20212b;padding:18px;border-radius:18px;margin:16px 0}label{display:block;margin:14px 0 6px}input,textarea,select,button{width:100%;padding:13px;border:1px solid #49465b;border-radius:10px;background:#15151e;color:white;font:inherit}button{background:#7c3aed;border:0;margin-top:12px;font-weight:bold}img{max-width:100%;max-height:240px;border-radius:12px;margin-top:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}[hidden]{display:none!important}button.secondary{background:#343047}</style><h1>✦ ClipStudio AI</h1><button id="install" hidden>Instaleaza aplicatia</button><small>PERSONAL EDITION · V0.4.1</small><p>Studioul tau de creatie video.</p><p id="diagnostic" role="status">JavaScript nu a pornit. Daca mesajul ramane, browserul nu executa scriptul.</p><noscript>JavaScript este dezactivat.</noscript><section><label>Tip proiect</label><select id="mode"><option>Text to Video</option><option>Image to Video</option></select><label>Descriere</label><textarea id="idea" rows="4" placeholder="Descrie scena pe care o imaginezi..."></textarea><label>Fotografie optionala</label><input id="photo" type="file" accept="image/*"><img id="preview" hidden><label>Stil</label><select id="style"><option>Cinematic realist</option><option>Business profesional</option><option>Animatie</option></select><label>Durata</label><input id="duration" type="number" min="1" max="30" value="3"><label>Format</label><select id="ratio"><option>9:16</option><option>16:9</option><option>1:1</option></select><label>Calitate</label><select id="preset"><option>Fast</option><option selected>Balanced</option><option>Quality</option></select><label>FPS</label><input id="fps" type="number" min="8" max="30" value="24"><label>Camera</label><select id="camera"><option>none</option><option>static</option><option>dolly-in</option><option>dolly-out</option><option>dolly-left</option><option>dolly-right</option><option>jib-up</option><option>jib-down</option></select><label>Intensitate camera</label><input id="strength" type="number" min="0" max="1.5" step="0.1" value="0.8"><label>Negative prompt</label><textarea id="negative">flicker, distorted faces, unwanted text</textarea><label>Token Hugging Face (optional, doar pentru sesiunea curenta)</label><input id="token" type="password" autocomplete="off" placeholder="hf_..."><button id="render">Genereaza video AI</button><p id="renderStatus" role="status"></p><video id="video" controls playsinline hidden style="width:100%"></video><button id="download" hidden>Descarca video</button><button id="generate">Pregateste promptul video</button><p id="feedback" role="status"></p><h2>Prompt video</h2><pre id="out">Niciun prompt generat.</pre><button id="copy" class="secondary">Copiaza promptul</button><button id="save" class="secondary">Salveaza proiectul JSON</button><p id="status" role="status"></p><p>Motor extern: LTX 2.3 Studio. Promptul si fotografia selectata sunt trimise catre acest serviciu la generare. Cotele si disponibilitatea depind de serviciu.</p></section><script>const $=id=>document.getElementById(id);let project=null; $('diagnostic').textContent='JavaScript activ – aplicatia este pregatita.'; $('photo').onchange=()=>{let f=$('photo').files[0];if(f){$('preview').src=URL.createObjectURL(f);$('preview').hidden=false;}};$('generate').onclick=()=>{let idea=$('idea').value.trim();if(!idea){$('feedback').textContent='Introdu o descriere.';return;}project={idea,mode:$('mode').value,style:$('style').value,duration:$('duration').value,ratio:$('ratio').value,photo:($('photo').files[0] ? $('photo').files[0].name : null)};project.prompt=`Create a ${project.duration}-second video in ${project.ratio} format. Visual style: ${project.style}. Scene: ${idea}. Use coherent motion, consistent subject appearance, natural lighting and smooth camera movement. Avoid unwanted text, flickering and visual distortions.`;if(project.mode==='Image to Video')project.prompt+=' Use the supplied reference image as the visual starting point.';$('out').textContent=project.prompt;$('feedback').textContent='Prompt pregatit cu succes.'; $('out').scrollIntoView({block:'center',behavior:'smooth'}); $('status').textContent='Nu a fost generat un video.';};$('copy').onclick=async()=>{if(!project)return;try{await navigator.clipboard.writeText(project.prompt);$('status').textContent='Prompt copiat.';}catch{let r=document.createRange();r.selectNodeContents($('out'));getSelection().removeAllRanges();getSelection().addRange(r);$('status').textContent='Selecteaza Copiaza din meniul telefonului.';}};$('save').onclick=()=>{if(!project)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}));a.download='clipstudio-project.json';a.click();$('status').textContent='Export solicitat. Fotografia nu este inclusa in fisier.';};let installEvent;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false;});$('install').onclick=async()=>{if(installEvent){await installEvent.prompt();installEvent=null;$('install').hidden=true;}};window.addEventListener('appinstalled',()=>{$('install').hidden=true;});if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}</script><script type="module">
-let client, resultUrl;
-function videoFile(v){if(!v)return null;if(typeof v==='string')return /\.(mp4|webm|mov)(?:[?#]|$)/i.test(v)?{url:v}:null;if(Array.isArray(v))return v.map(videoFile).find(Boolean)||null;if(typeof v==='object'){if(v.video)return videoFile(v.video);if(v.url||v.path)return v;}return null;}
-$('render').onclick=async()=>{
- const status=$('renderStatus'), btn=$('render');
- const idea=$('idea').value.trim(), image=$('photo').files[0], i2v=$('mode').value==='Image to Video';
- if(!idea || (i2v&&!image)){status.textContent='Introdu descrierea si, pentru Image to Video, fotografia.';return;}
- const seconds=Number($('duration').value), fps=Number($('fps').value), strength=Number($('strength').value);
- if(!Number.isFinite(seconds)||seconds<1||seconds>30||!Number.isFinite(fps)||fps<8||fps>30||!Number.isFinite(strength)||strength<0||strength>1.5){status.textContent='Verifica durata, FPS si intensitatea.';return;}
- btn.disabled=true; $('video').hidden=true; $('download').hidden=true; status.textContent='Conectare la motorul video...';
- try{
- const {Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client/+esm');
- const token=$('token').value.trim();
- client=await Client.connect('techfreakworm/LTX2.3-Studio',token?{token}:{});
- const dims={'9:16':[576,1024],'16:9':[1024,576],'1:1':[768,768]}[$('ratio').value];
- const args=[idea+'. Visual style: '+$('style').value,$('preset').value,...dims,seconds,fps,42,true];
- if(i2v)args.push(handle_file(image));
- args.push($('negative').value,$('camera').value,strength,false,0.5);
- if(i2v)args.push('none',0.5,false);
- status.textContent='Cerere trimisa. Asteapta generarea si coada GPU...';
- let lastInfo='';
- const job=client.submit(i2v?'/handler_1':'/handler',args);
- for await(const event of job){
- if(event.type==='status'){status.textContent=event.message||('Stare: '+event.stage);if(event.stage==='error')throw new Error(event.message||'Eroare motor video');}
- if(event.type==='data'){
- const raw=event.data?.[1];
- const info=event.data?.[0];
- if(typeof info==='string'){const doc=new DOMParser().parseFromString(info,'text/html');lastInfo=(doc.body.textContent||'').trim().slice(0,600);}
- const file=videoFile(raw);
- if(!file){status.textContent=lastInfo||'Motorul proceseaza; asteptam fisierul video...';continue;}
- const base='https://techfreakworm-ltx2-3-studio.hf.space';
- const url=new URL(file.url||('/gradio_api/file='+encodeURI(file.path)),base);if(url.protocol!=='https:')throw new Error('URL video invalid');
- resultUrl=url.href;$('video').src=resultUrl;$('video').hidden=false;$('download').hidden=false;status.textContent='Video primit de la motor.';
- }
- }
- if($('video').hidden)throw new Error('Generarea s-a incheiat fara video. '+(lastInfo||'Motorul nu a furnizat detalii.'));
- }catch(e){status.textContent='Eroare: '+(e.message||String(e)).replace(/hf_[A-Za-z0-9]+/g,'[token ascuns]');}finally{btn.disabled=false;}
+
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#101116">
+<title>ClipStudio AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:560px;background:#101116;color:#f5f3ff;font:16px system-ui;padding:24px}
+h1{font-size:30px}
+small,p{color:#aaa7bb}
+section{background:#20212b;padding:18px;border-radius:18px;margin:16px 0}
+label{display:block;margin:14px 0 6px}
+input,textarea,select,button{width:100%;padding:13px;border:1px solid #49465b;border-radius:10px;background:#15151e;color:white;font:inherit}
+button{background:#7c3aed;border:0;margin-top:12px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+button.secondary{background:#343047}
+video{width:100%;border-radius:12px;margin-top:15px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+#renderStatus{line-height:1.6}
+</style>
+</head>
+<body>
+
+<h1>✦ ClipStudio AI</h1>
+<small>PERSONAL EDITION · V0.8</small>
+<p>Studioul tau de creatie video.</p>
+
+<button id="install" hidden>Instaleaza aplicatia</button>
+
+<section>
+<label>Tip proiect</label>
+<select disabled>
+<option>Text to Video</option>
+</select>
+
+<label>Descrierea scenei</label>
+<textarea id="idea" rows="5" maxlength="1500" placeholder="Descrie scena pe care o imaginezi..."></textarea>
+
+<label>Stil video</label>
+<select id="style">
+<option>Cinematic realist</option>
+<option>Business profesional</option>
+<option>Animatie</option>
+<option>Documentar</option>
+<option>Fantasy</option>
+</select>
+
+<label>Configuratie video</label>
+<p>3 secunde · 512 × 768 · 24 FPS · Fast</p>
+
+<label>Token privat ClipStudio</label>
+<input id="token" type="password" autocomplete="off" placeholder="Introdu tokenul de acces">
+
+<button id="render">Genereaza video AI</button>
+<p id="renderStatus" role="status">Pregatit pentru generare.</p>
+
+<video id="video" controls playsinline hidden></video>
+<button id="download" hidden>Descarca video</button>
+
+</section>
+
+<section>
+<h2>Prompt Studio</h2>
+<button id="generate" class="secondary">Pregateste promptul</button>
+<pre id="out">Niciun prompt generat.</pre>
+<button id="copy" class="secondary">Copiaza promptul</button>
+<button id="save" class="secondary">Salveaza proiectul JSON</button>
+<p id="status" role="status"></p>
+</section>
+
+<small>Motor video: LTX 2.3 Studio. Descrierea este transmisa serviciului Hugging Face. Disponibilitatea depinde de cota GPU.</small>
+
+<script>
+const $ = id => document.getElementById(id);
+const backend = "https://clipstudio-ai-backend.fabian-ztoma.workers.dev";
+const engine = "https://techfreakworm-ltx2-3-studio.hf.space";
+
+let project = null;
+let resultUrl = null;
+
+function preparePrompt(){
+  const idea = $("idea").value.trim();
+  if(!idea) throw new Error("Introdu descrierea scenei.");
+
+  const style = $("style").value;
+  const prompt = idea +
+    ". Visual style: " + style +
+    ". Smooth coherent motion, natural lighting, consistent subjects. Avoid flickering and unwanted text.";
+
+  project = {
+    idea, style, prompt,
+    duration: 3,
+    width: 512,
+    height: 768,
+    fps: 24
+  };
+
+  $("out").textContent = prompt;
+  return prompt;
+}
+
+function cleanText(value){
+  const doc = new DOMParser().parseFromString(value,"text/html");
+  return doc.body.textContent.trim();
+}
+
+function findVideo(value){
+  if(!value) return null;
+
+  if(typeof value === "string"){
+    return /\.(mp4|webm|mov)(?:[?#]|$)/i.test(value)
+      ? {url:value} : null;
+  }
+
+  if(Array.isArray(value)){
+    return value.map(findVideo).find(Boolean) || null;
+  }
+
+  if(typeof value === "object"){
+    if(value.video) return findVideo(value.video);
+    if(value.url || value.path){
+      const name = value.url || value.path;
+      if(/\.(mp4|webm|mov)(?:[?#]|$)/i.test(name))
+        return value;
+    }
+  }
+
+  return null;
+}
+
+function showError(message){
+  if(/daily gpu quota|gpu minutes|quota exceeded/i.test(message)){
+    return "Limita gratuita GPU este epuizata. Asteapta resetarea cotei Hugging Face.";
+  }
+
+  if(/unauthorized/i.test(message)){
+    return "Tokenul ClipStudio este incorect.";
+  }
+
+  return message;
+}
+
+$("render").onclick = async () => {
+  const status = $("renderStatus");
+  const button = $("render");
+
+  try{
+    const prompt = preparePrompt();
+    const token = $("token").value.trim();
+
+    if(!token) throw new Error("Introdu tokenul privat ClipStudio.");
+
+    button.disabled = true;
+    $("video").hidden = true;
+    $("video").pause();
+    $("video").removeAttribute("src");
+    $("video").load();
+    $("download").hidden = true;
+    resultUrl = null;
+
+    status.textContent = "Conectare la backend...";
+
+    const headers = {
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json"
+    };
+
+    const response = await fetch(backend + "/generate",{
+      method:"POST",
+      headers,
+      body:JSON.stringify({prompt})
+    });
+
+    const data = await response.json();
+
+    if(!response.ok || !data.event_id){
+      throw new Error(data.error || "Cererea nu a fost acceptata.");
+    }
+
+    status.textContent = "Cerere acceptata. Asteptam motorul video...";
+
+    const result = await fetch(
+      backend + "/result?id=" + encodeURIComponent(data.event_id),
+      {headers:{"Authorization":"Bearer " + token}}
+    );
+
+    if(!result.ok){
+      throw new Error("Eroare la preluarea rezultatului: " + result.status);
+    }
+
+    if(!result.body) throw new Error("Raspuns indisponibil.");
+
+    const reader = result.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let lastInfo = "";
+    let eventName = "";
+
+    function processLine(line){
+      if(line.startsWith("event:")){
+        eventName = line.slice(6).trim();
+        return;
+      }
+
+      if(!line.startsWith("data:")) return;
+
+      let payload;
+      try{
+        payload = JSON.parse(line.slice(5).trim());
+      }catch{
+        return;
+      }
+
+      if(Array.isArray(payload) && typeof payload[0] === "string"){
+        lastInfo = cleanText(payload[0]);
+        status.textContent = showError(lastInfo);
+      }
+
+      if(payload && payload.error){
+        lastInfo = String(payload.error);
+      }
+
+      if(eventName === "error"){
+        lastInfo = lastInfo || "Motorul video a raportat o eroare.";
+      }
+
+      const file = findVideo(payload);
+
+      if(file){
+        const address = file.url ||
+          ("/gradio_api/file=" + encodeURI(file.path));
+
+        const videoUrl = new URL(address,engine);
+
+        if(videoUrl.protocol !== "https:" ||
+           videoUrl.origin !== engine){
+          throw new Error("Adresa video nu este acceptata.");
+        }
+
+        resultUrl = videoUrl.href;
+        $("video").src = resultUrl;
+        $("video").hidden = false;
+        $("download").hidden = false;
+        status.textContent = "Video primit.";
+      }
+    }
+
+    try{
+      while(true){
+        const {done,value} = await reader.read();
+
+        if(done){
+          buffer += decoder.decode();
+          if(buffer.trim()) processLine(buffer.trim());
+          break;
+        }
+
+        buffer += decoder.decode(value,{stream:true});
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+
+        for(const line of lines){
+          processLine(line.trim());
+        }
+      }
+    }finally{
+      await reader.cancel().catch(()=>{});
+      reader.releaseLock();
+    }
+
+    if(!resultUrl){
+      throw new Error(lastInfo || "Generarea s-a incheiat fara video.");
+    }
+
+  }catch(error){
+    status.textContent = showError(error.message || "Eroare necunoscuta.");
+  }finally{
+    button.disabled = false;
+  }
 };
-$('download').onclick=async()=>{if(!resultUrl)return;try{const r=await fetch(resultUrl);if(!r.ok)throw Error();const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download='clipstudio-video.mp4';a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch{window.open(resultUrl,'_blank','noopener,noreferrer');}};
-</script></html>
+
+$("video").onerror = () => {
+  $("renderStatus").textContent =
+    "Fisierul video a fost primit, dar nu poate fi redat direct.";
+};
+
+$("generate").onclick = () => {
+  try{
+    preparePrompt();
+    $("status").textContent = "Prompt pregatit.";
+  }catch(error){
+    $("status").textContent = error.message;
+  }
+};
+
+$("copy").onclick = async () => {
+  try{
+    if(!project) preparePrompt();
+    await navigator.clipboard.writeText(project.prompt);
+    $("status").textContent = "Prompt copiat.";
+  }catch{
+    $("status").textContent = "Nu s-a putut copia promptul.";
+  }
+};
+
+$("save").onclick = () => {
+  try{
+    if(!project) preparePrompt();
+
+    const blob = new Blob(
+      [JSON.stringify(project,null,2)],
+      {type:"application/json"}
+    );
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "clipstudio-project.json";
+    a.click();
+
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    $("status").textContent = "Export solicitat.";
+  }catch(error){
+    $("status").textContent = error.message;
+  }
+};
+
+$("download").onclick = async () => {
+  if(!resultUrl) return;
+
+  try{
+    const response = await fetch(resultUrl);
+    if(!response.ok) throw new Error();
+
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+
+    a.href = url;
+    a.download = "clipstudio-video.mp4";
+    a.click();
+
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch{
+    $("renderStatus").textContent =
+      "Descarcarea directa nu este disponibila. Deschidem fisierul.";
+    window.open(resultUrl,"_blank","noopener,noreferrer");
+  }
+};
+
+let installEvent;
+
+window.addEventListener("beforeinstallprompt",event=>{
+  event.preventDefault();
+  installEvent = event;
+  $("install").hidden = false;
+});
+
+$("install").onclick = async () => {
+  if(installEvent){
+    await installEvent.prompt();
+    installEvent = null;
+    $("install").hidden = true;
+  }
+};
+
+window.addEventListener("appinstalled",()=>{
+  $("install").hidden = true;
+});
+
+if("serviceWorker" in navigator && location.protocol === "https:"){
+  navigator.serviceWorker.register("./sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
